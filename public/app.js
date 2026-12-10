@@ -6,7 +6,8 @@
   const num = (n) => Number(n || 0).toLocaleString('id-ID');
   const rp = (n) => 'Rp' + num(n);
   const dt = (t) => (t ? new Date(t).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-');
-  const st = { token: localStorage.getItem('kyuu_token') || '', user: null, stats: null, cfg: { emojis: [] } };
+  const DEFAULT_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉', '👏', '💯', '😍', '🥰', '😎', '🤩', '😭', '🤣', '👌', '🙌', '💪', '🤝', '✨', '💖', '😘', '😡'];
+  const st = { token: localStorage.getItem('rx_token') || '', user: null, stats: null, cfg: { emojis: [] } };
   let timers = [];
   const clearTimers = () => { timers.forEach(clearInterval); timers = []; };
 
@@ -39,7 +40,7 @@
   function closeModal() { const m = $('#modal'); m.classList.add('hidden'); m.innerHTML = ''; clearInterval(window.__pay); }
 
   function logout(silent) {
-    st.token = ''; st.user = null; localStorage.removeItem('kyuu_token');
+    st.token = ''; st.user = null; localStorage.removeItem('rx_token');
     if (!silent) toast('Berhasil keluar', 'good');
     location.hash = '#/login'; render();
   }
@@ -53,7 +54,7 @@
     const items = NAV.concat(st.user.role === 'owner' ? [['owner', '👑', 'Owner']] : []);
     return `
     <div class="topbar glass">
-      <div class="brand"><span class="logo">💬</span><span>${esc(st.cfg.site_name || 'ReactKyuu')}</span></div>
+      <div class="brand"><span class="logo">💬</span><span>${esc(st.cfg.site_name || 'ReactPay')}</span></div>
       <nav class="nav">${items.map((i) => `<a href="#/${i[0]}" class="${page === i[0] ? 'on' : ''}">${i[2]}</a>`).join('')}</nav>
       <div class="chip" style="margin-left:auto" title="Saldo koin">🪙 <span id="bal">${num(st.user.balance)}</span></div>
       <button class="btn ghost xs" id="logout">Keluar</button>
@@ -67,7 +68,7 @@
   function authPage(mode) {
     mount(`<div class="auth"><div class="glass box">
       <div class="logo" style="width:54px;height:54px;font-size:28px;border-radius:18px">💬</div>
-      <h1>${esc(st.cfg.site_name || 'ReactKyuu')}</h1>
+      <h1>${esc(st.cfg.site_name || 'ReactPay')}</h1>
       <p class="muted" style="margin:0 0 20px">Layanan reaksi WhatsApp Channel dengan API key & saldo koin.</p>
       <div class="seg"><button class="${mode === 'login' ? 'on' : ''}" data-m="login">Masuk</button><button class="${mode === 'register' ? 'on' : ''}" data-m="register">Daftar</button></div>
       <form id="f">
@@ -81,7 +82,7 @@
       e.preventDefault();
       const body = Object.fromEntries(new FormData(e.target));
       const j = await api('/auth/' + mode, { method: 'POST', body });
-      st.token = j.data.token; localStorage.setItem('kyuu_token', st.token); st.user = j.data.user;
+      st.token = j.data.token; localStorage.setItem('rx_token', st.token); st.user = j.data.user;
       toast(mode === 'login' ? 'Selamat datang!' : 'Akun dibuat', 'good');
       location.hash = '#/dashboard'; render();
     });
@@ -124,14 +125,19 @@
   async function orderPage() {
     await loadMe();
     const sv = (await api('/services')).data;
-    let sel = new Set(['👍']);
+    const EMO = st.cfg.emojis && st.cfg.emojis.length ? st.cfg.emojis : DEFAULT_EMOJIS;
+    const MAXE = st.cfg.max_emoji || 8;
+    let sel = new Set(['👍', '❤️', '😂']);
     mount(shell('order', `
       <div class="title">Pesan Reaksi</div><div class="sub">Kirim reaksi ke postingan Channel WhatsApp.</div>
       <div class="grid g2" style="align-items:start">
         <div class="glass card"><form id="of">
           <div class="field"><label>LAYANAN</label><select name="service_id" id="svc">${sv.map((s) => `<option value="${s.id}">${esc(s.name)} — 🪙${s.price}/reaksi</option>`).join('')}</select></div>
           <div class="field"><label>LINK POSTINGAN CHANNEL</label><input name="link" placeholder="https://whatsapp.com/channel/XXXX/123" required></div>
-          <div class="field"><label>EMOJI (maks 5)</label><div class="emoji-row" id="emo">${st.cfg.emojis.map((e) => `<button type="button" class="emo ${sel.has(e) ? 'on' : ''}" data-e="${e}">${e}</button>`).join('')}</div></div>
+          <div class="field"><div class="row sp" style="margin-bottom:6px"><label style="margin:0">PILIH REAKSI (maks ${MAXE})</label>
+            <div class="row" style="gap:6px"><button type="button" class="btn ghost xs" id="eall">Acak</button><button type="button" class="btn ghost xs" id="ereset">Reset</button></div></div>
+            <div class="emoji-row" id="emo">${EMO.map((e) => `<button type="button" class="emo ${sel.has(e) ? 'on' : ''}" data-e="${e}">${e}</button>`).join('')}</div></div>
+          <div class="glass card sm rpv" style="border-radius:18px;margin-bottom:14px"><div class="muted small" style="margin-bottom:8px">Pratinjau reaksi yang akan dikirim</div><div id="rchips" class="row" style="gap:6px"></div><div id="burst" class="burst"></div></div>
           <div class="field"><label>JUMLAH</label><input name="quantity" id="qty" type="number" inputmode="numeric" required placeholder="100">
             <div class="presets">${[50, 100, 500, 1000, 5000].map((n) => `<button type="button" data-q="${n}">${num(n)}</button>`).join('')}</div>
             <div class="muted small" id="rng" style="margin:8px 0 0 4px"></div></div>
@@ -151,13 +157,28 @@
       $('#rng').textContent = `Min ${num(s.min)} · Maks ${num(s.max)}`;
       $('#tot').textContent = '🪙 ' + num(Math.ceil(s.price * (Number($('#qty').value) || 0)));
     };
-    $('#svc').onchange = calc; $('#qty').oninput = calc; calc();
+    const paint = () => $$('#emo .emo').forEach((x) => x.classList.toggle('on', sel.has(x.dataset.e)));
+    const preview = () => {
+      const qty = Math.max(0, Math.floor(Number($('#qty').value) || 0)), arr = [...sel], n = arr.length || 1;
+      const base = Math.floor(qty / n); let rest = qty - base * n;
+      const parts = arr.map((e) => ({ e, c: base + (rest-- > 0 ? 1 : 0) }));
+      $('#rchips').innerHTML = parts.map((p) => `<span class="badge b-info" style="font-size:.85rem">${p.e} ${qty ? num(p.c) : ''}</span>`).join('');
+      // "hujan" emoji: tampilkan banyak reaksi sebanding jumlah (maks 48 ikon)
+      const total = Math.min(48, Math.max(arr.length * 4, Math.ceil(Math.log10(qty + 1) * 12)));
+      let h = '';
+      for (let i = 0; i < total; i++) h += `<span style="--d:${((i * 37) % 30) / 10}s;--r:${(i * 53) % 40 - 20}deg">${arr[i % arr.length]}</span>`;
+      $('#burst').innerHTML = h;
+    };
+    const refresh = () => { calc(); preview(); };
+    $('#svc').onchange = refresh; $('#qty').oninput = refresh; refresh();
     $$('#emo .emo').forEach((b) => (b.onclick = () => {
       const e = b.dataset.e;
-      if (sel.has(e)) { if (sel.size > 1) sel.delete(e); } else if (sel.size < 5) sel.add(e); else return toast('Maksimal 5 emoji', 'err');
-      $$('#emo .emo').forEach((x) => x.classList.toggle('on', sel.has(x.dataset.e)));
+      if (sel.has(e)) { if (sel.size > 1) sel.delete(e); } else if (sel.size < MAXE) sel.add(e); else return toast(`Maksimal ${MAXE} reaksi`, 'err');
+      paint(); preview();
     }));
-    $$('.presets button').forEach((b) => (b.onclick = () => { $('#qty').value = b.dataset.q; calc(); }));
+    $('#eall').onclick = () => { sel = new Set([...EMO].sort(() => Math.random() - 0.5).slice(0, Math.min(MAXE, 6))); paint(); preview(); };
+    $('#ereset').onclick = () => { sel = new Set(['👍']); paint(); preview(); };
+    $$('.presets button').forEach((b) => (b.onclick = () => { $('#qty').value = b.dataset.q; refresh(); }));
     $('#of').onsubmit = guard(async (e) => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));
@@ -174,7 +195,7 @@
       const box = $('#hbody'); if (!box) return;
       box.innerHTML = tab === 'orders'
         ? (o.data.length ? `<div class="scroll"><table class="tbl"><tr><th>#</th><th>Layanan</th><th>Target</th><th>Progres</th><th>Biaya</th><th>Status</th><th>Waktu</th></tr>${o.data.map((x) => `
-          <tr><td>${x.id}</td><td>${esc(x.service)}<div class="muted small">${esc(x.emojis.join(' '))} · ${x.source === 'api' ? 'API' : 'Web'}</div></td>
+          <tr><td>${x.id}</td><td>${esc(x.service)}<div class="small" style="margin-top:3px">${(x.reactions || []).map((r) => `<span class="badge b-info" style="margin:0 3px 3px 0">${r.emoji} ${num(r.count)}</span>`).join('')}</div><div class="muted small">${x.source === 'api' ? 'API' : 'Web'}</div></td>
           <td class="mono small" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(x.link)}">${esc(x.link.replace('https://whatsapp.com/channel/', '…/'))}</td>
           <td style="min-width:110px"><div class="small">${num(x.delivered)}/${num(x.quantity)}</div><div class="bar"><i style="width:${Math.round((x.delivered / x.quantity) * 100)}%"></i></div></td>
           <td>🪙 ${num(x.cost)}</td><td>${badge(x.status)}</td><td class="small muted">${dt(x.created_at)}</td></tr>`).join('')}</table></div>` : '<div class="empty">Belum ada pesanan.</div>')
@@ -226,8 +247,7 @@
       <div class="row sp" style="margin-top:10px"><span class="muted">Status</span><span id="ps">${badge('pending')}</span></div>
       <div class="row sp small muted"><span>Berlaku</span><b id="cd"></b></div>
       <div class="row" style="margin-top:16px"><button class="btn ghost block" id="cl">Tutup</button></div>`);
-    if (window.QRCode && t.qris) new QRCode($('#qr'), { text: t.qris, width: 232, height: 232, correctLevel: QRCode.CorrectLevel.M });
-    else $('#qr').innerHTML = `<div class="mono small" style="color:#111;max-width:230px;word-break:break-all">${esc(t.qris || '')}</div>`;
+    $('#qr').innerHTML = t.qr_svg || `<div class="mono small" style="color:#111;max-width:230px;word-break:break-all">${esc(t.qris || '')}</div>`;
     $('#cl').onclick = closeModal;
     const tick = () => { const s = Math.max(0, Math.floor((t.expires_at - Date.now()) / 1000)); $('#cd') && ($('#cd').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`); };
     tick();
@@ -343,13 +363,24 @@
         <div class="field"><label>UPSTREAM URL WORKER REAKSI (opsional)</label><input name="upstream_url" value="${esc(s.upstream_url)}" placeholder="https://worker-kamu.example/reaction"></div>
         <div class="field"><label>UPSTREAM KEY</label><input name="upstream_key" value="${esc(s.upstream_key)}"></div>
         <div class="field"><label>WEBHOOK SECRET</label><input name="webhook_secret" value="${esc(s.webhook_secret)}"></div>
-        <button class="btn block">Simpan Pengaturan</button></form></div>
+        <div class="row"><button class="btn" style="flex:1">Simpan Pengaturan</button><button type="button" class="btn ghost" id="qtest">Uji QRIS</button></div></form></div>
         <div class="glass card"><h3>Integrasi</h3>
         <p class="muted small">Webhook konfirmasi pembayaran (dipanggil oleh sistem mutasi QRIS kamu):</p>
         <pre class="code">POST ${esc(base)}/api/payment/webhook\nx-webhook-secret: &lt;secret&gt;\n{ "total": 15042 }</pre>
         <p class="muted small mt">Callback status order dari worker reaksi:</p>
         <pre class="code">POST ${esc(base)}/api/provider/callback\nx-webhook-secret: &lt;secret&gt;\n{ "order_id": 12, "status": "completed", "delivered": 100 }</pre>
         <p class="muted small mt">Tanpa Upstream URL, order berjalan dalam <b>mode simulasi</b> (progres otomatis, tidak mengirim reaksi sungguhan).</p></div></div>`;
+      $('#qtest').onclick = guard(async () => {
+        const j = await api('/owner/qris/inspect', { method: 'POST', body: { qris: $('#sf2 [name=qris_static]').value } });
+        const i = j.data.info;
+        const row = (l, v) => `<div class="row sp small"><span class="muted">${l}</span><b>${esc(v || '-')}</b></div>`;
+        modal(`<h3>Uji QRIS</h3><div class="muted small" style="margin-bottom:8px">Pratinjau tagihan Rp10.000 — scan dengan e-wallet <b>lain</b> (bukan akun pemilik QRIS), jangan dibayar.</div>
+          <div class="qrbox">${j.data.sample_svg}</div>
+          ${row('CRC valid', i.crc_ok ? 'Ya' : 'TIDAK')}${row('Tipe asli', i.type)}${row('Merchant', i.merchant)}${row('Kota', i.city)}${row('Penerbit', i.accounts.map((a) => a.domain).filter(Boolean).join(', '))}${row('Panjang', i.length + ' karakter')}
+          ${i.has_amount ? '<p class="small" style="color:var(--warn)">QRIS ini sudah berisi nominal; nominal lama dibuang dan diganti saat tagihan dibuat.</p>' : ''}
+          <div class="row" style="margin-top:14px"><button class="btn ghost block" id="cl">Tutup</button></div>`);
+        $('#cl').onclick = closeModal;
+      });
       $('#sf2').onsubmit = guard(async (e) => {
         e.preventDefault(); const r = await api('/owner/settings', { method: 'PUT', body: Object.fromEntries(new FormData(e.target)) });
         toast('Pengaturan disimpan', 'good'); st.cfg = Object.assign(st.cfg, (await api('/config')).data);

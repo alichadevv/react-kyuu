@@ -108,6 +108,9 @@ textarea{min-height:90px;resize:vertical;font-family:ui-monospace,Menlo,monospac
 .emo{width:46px;height:46px;border-radius:16px;font-size:22px;cursor:pointer;border:1px solid var(--edge-soft);background:rgba(255,255,255,.06);transition:.2s;user-select:none}
 .emo:hover{transform:translateY(-2px) scale(1.06)}
 .emo.on{border-color:var(--accent);background:rgba(94,234,212,.22);box-shadow:0 0 0 3px rgba(94,234,212,.18),inset 0 1px 0 rgba(255,255,255,.4)}
+.burst{display:flex;flex-wrap:wrap;gap:2px 4px;margin-top:10px;min-height:34px;max-height:130px;overflow:hidden}
+.burst span{font-size:22px;display:inline-block;animation:bob 3s ease-in-out infinite;animation-delay:var(--d);transform:rotate(var(--r))}
+@keyframes bob{0%,100%{transform:translateY(0) rotate(var(--r))}50%{transform:translateY(-6px) rotate(calc(var(--r) * -1))}}
 .presets{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .presets button{border:1px solid var(--edge-soft);background:var(--glass);color:var(--ink);font:inherit;font-weight:600;font-size:.82rem;padding:7px 13px;border-radius:999px;cursor:pointer}
 .presets button:hover{background:var(--glass-2)}
@@ -140,7 +143,8 @@ pre.code{margin:8px 0 0;padding:14px 16px;border-radius:16px;background:rgba(0,0
 .modal{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:18px;background:rgba(3,6,16,.55);backdrop-filter:blur(8px)}
 .modal .glass{width:100%;max-width:420px;padding:26px;max-height:92vh;overflow:auto;animation:pop .3s cubic-bezier(.2,.9,.3,1.2)}
 @keyframes pop{from{transform:scale(.9) translateY(14px);opacity:0}}
-.qrbox{background:#fff;border-radius:22px;padding:16px;display:grid;place-items:center;margin:14px auto;width:fit-content;box-shadow:0 12px 34px rgba(0,0,0,.4)}
+.qrbox{background:#fff;border-radius:22px;padding:10px;display:grid;place-items:center;margin:14px auto;width:fit-content;box-shadow:0 12px 34px rgba(0,0,0,.4)}
+.qrbox svg{display:block;width:min(300px,72vw);height:auto}
 #toasts{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:90;display:grid;gap:8px;width:min(92vw,420px)}
 .toast{padding:13px 18px;border-radius:20px;font-weight:600;font-size:.9rem;animation:pop .3s;
   background:linear-gradient(135deg,rgba(255,255,255,.22),rgba(255,255,255,.08));backdrop-filter:blur(22px) saturate(180%);border:1px solid var(--edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 14px 30px rgba(0,0,0,.45)}
