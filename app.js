@@ -3,7 +3,16 @@ const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
 const { load, save, nextId } = require('./lib/db');
-const { toDynamic } = require('./lib/qris');
+const { toDynamic, inspect } = require('./lib/qris');
+const { qrSvg } = require('./lib/qrsvg');
+
+function qrisInfo(str) {
+  const i = inspect(str);
+  return {
+    crc_ok: i.crc_ok, type: i.type, has_amount: i.has_amount, merchant: i.merchant, city: i.city,
+    mcc: i.mcc, currency: i.currency, country: i.country, accounts: i.accounts, length: i.length
+  };
+}
 
 const app = express();
 app.disable('x-powered-by');
@@ -50,7 +59,7 @@ function verify(token) {
     return null;
   }
 }
-const newApiKey = () => 'Kyuu-' + crypto.randomBytes(18).toString('hex');
+const newApiKey = () => 'RX-' + crypto.randomBytes(18).toString('hex');
 const safeEq = (a, b) => {
   a = Buffer.from(String(a || ''));
   b = Buffer.from(String(b || ''));
@@ -87,15 +96,15 @@ function publicUser(u) {
 function seed() {
   const db = load();
   if (!db.users.some((u) => u.role === 'owner')) {
-    const username = (process.env.OWNER_USERNAME || 'kyuu').toLowerCase();
-    const password = process.env.OWNER_PASSWORD || 'kyuu1234#';
+    const username = (process.env.OWNER_USERNAME || 'owner').toLowerCase();
+    const password = process.env.OWNER_PASSWORD || 'owner123';
     db.users.push({
       id: nextId('user'),
       username,
-      email: process.env.OWNER_EMAIL || 'dheriap248@gmail.com',
+      email: process.env.OWNER_EMAIL || 'owner@local',
       password: hashPw(password),
       role: 'owner',
-      balance: 99999999,
+      balance: 0,
       apikey: newApiKey(),
       banned: false,
       created_at: now()
@@ -139,7 +148,16 @@ function ownerOnly(req, res, next) {
 
 // ---------- order logic ----------
 const LINK_RE = /^https:\/\/(www\.)?whatsapp\.com\/channel\/[A-Za-z0-9_-]+\/\d+/i;
-const ALLOWED_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉', '👏', '💯', '🗿'];
+const ALLOWED_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉', '👏', '💯', '😍', '🥰', '😎', '🤩', '😭', '🤣', '👌', '🙌', '💪', '🤝', '✨', '💖', '😘', '😡'];
+const MAX_EMOJI = 8;
+
+// bagi jumlah reaksi rata ke emoji terpilih (sisa dibagi dari emoji pertama)
+function splitReactions(emojis, qty) {
+  const n = emojis.length || 1;
+  const base = Math.floor(qty / n);
+  let rest = qty - base * n;
+  return emojis.map((e) => ({ emoji: e, count: base + (rest-- > 0 ? 1 : 0) }));
+}
 
 function refreshOrder(o) {
   if (o.mode === 'sim' && !['completed', 'failed', 'canceled'].includes(o.status)) {
@@ -163,6 +181,7 @@ function viewOrder(o) {
     service: o.service_name,
     link: o.link,
     emojis: o.emojis,
+    reactions: splitReactions(o.emojis, o.quantity),
     quantity: o.quantity,
     delivered: o.delivered || 0,
     cost: o.cost,
@@ -207,7 +226,7 @@ async function createOrder(user, body, source) {
   const qty = Math.floor(Number(body.quantity));
   if (!qty || qty < service.min || qty > service.max) return { err: [400, `Jumlah harus ${service.min} - ${service.max}`] };
   let emojis = Array.isArray(body.emojis) ? body.emojis : body.emoji ? [body.emoji] : [];
-  emojis = emojis.filter((e) => ALLOWED_EMOJI.includes(e)).slice(0, 5);
+  emojis = [...new Set(emojis)].filter((e) => ALLOWED_EMOJI.includes(e)).slice(0, MAX_EMOJI);
   if (!emojis.length) emojis = ['👍'];
   const cost = Math.ceil(service.price * qty);
   if (user.balance < cost) return { err: [402, `Saldo koin tidak cukup (butuh ${cost}, saldo ${user.balance})`] };
@@ -282,7 +301,8 @@ const viewTopup = (tp, full) => ({
   created_at: tp.created_at,
   expires_at: tp.expires_at,
   paid_at: tp.paid_at || null,
-  qris: full ? tp.qris : undefined
+  qris: full ? tp.qris : undefined,
+  qr_svg: full ? qrSvg(tp.qris) : undefined
 });
 
 // ---------- public ----------
@@ -304,6 +324,7 @@ app.get('/api/config', (req, res) => {
     min_topup: s.min_topup,
     max_topup: s.max_topup,
     emojis: ALLOWED_EMOJI,
+    max_emoji: MAX_EMOJI,
     qris_ready: !!s.qris_static
   });
 });
@@ -623,15 +644,29 @@ owner.put('/settings', (req, res) => {
   for (const k of str) if (b[k] != null) s[k] = String(b[k]).trim();
   for (const k of num) if (b[k] != null && Number.isFinite(Number(b[k])) && Number(b[k]) >= 0) s[k] = Number(b[k]);
   if (s.rupiah_per_coin < 1) s.rupiah_per_coin = 1;
+  let info = null;
   if (s.qris_static) {
     try {
       toDynamic(s.qris_static, 10000);
+      info = qrisInfo(s.qris_static);
     } catch (e) {
       return fail(res, 400, 'QRIS statis tidak valid: ' + e.message);
     }
   }
   save();
-  ok(res, s);
+  ok(res, s, { qris_info: info });
+});
+
+// Periksa QRIS + pratinjau QR dinamis Rp10.000 untuk uji scan
+owner.post('/qris/inspect', (req, res) => {
+  try {
+    const raw = String(req.body.qris || '').trim();
+    const info = qrisInfo(raw);
+    const dyn = toDynamic(raw, 10000);
+    ok(res, { info, sample_total: 10000, sample_qris: dyn, sample_svg: qrSvg(dyn) });
+  } catch (e) {
+    fail(res, 400, e.message);
+  }
 });
 app.use('/api/owner', owner);
 
