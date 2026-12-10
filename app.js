@@ -95,7 +95,7 @@ function seed() {
       email: process.env.OWNER_EMAIL || 'dheriap248@gmail.com',
       password: hashPw(password),
       role: 'owner',
-      balance: 0,
+      balance: 99999999,
       apikey: newApiKey(),
       banned: false,
       created_at: now()
