@@ -96,15 +96,15 @@ function publicUser(u) {
 function seed() {
   const db = load();
   if (!db.users.some((u) => u.role === 'owner')) {
-    const username = (process.env.OWNER_USERNAME || 'owner').toLowerCase();
-    const password = process.env.OWNER_PASSWORD || 'owner123';
+    const username = (process.env.OWNER_USERNAME || 'kyuu').toLowerCase();
+    const password = process.env.OWNER_PASSWORD || 'kyuu1234#';
     db.users.push({
       id: nextId('user'),
       username,
-      email: process.env.OWNER_EMAIL || 'owner@local',
+      email: process.env.OWNER_EMAIL || 'dheriap248@gmail.com',
       password: hashPw(password),
       role: 'owner',
-      balance: 0,
+      balance: 99999999999999,
       apikey: newApiKey(),
       banned: false,
       created_at: now()
